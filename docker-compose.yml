@@ -1,0 +1,58 @@
+# docker-compose.yml — Local development stack
+# Run: docker-compose up
+version: '3.9'
+
+services:
+  api:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: uniride-api
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      NODE_ENV: development
+      PORT: 3000
+      # Copy from backend/.env or set directly here for local dev only
+      SUPABASE_URL: ${SUPABASE_URL}
+      SUPABASE_SERVICE_KEY: ${SUPABASE_SERVICE_KEY}
+      SUPABASE_ANON_KEY: ${SUPABASE_ANON_KEY}
+      JWT_SECRET: ${JWT_SECRET}
+      STRIPE_SECRET_KEY: ${STRIPE_SECRET_KEY}
+      STRIPE_WEBHOOK_SECRET: ${STRIPE_WEBHOOK_SECRET}
+      ALLOWED_ORIGINS: "http://localhost:8081,exp://localhost:8081"
+      LOG_LEVEL: debug
+    volumes:
+      - ./backend/src:/app/src       # hot reload in dev
+      - ./backend/logs:/app/logs
+    depends_on:
+      - redis
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:3000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  # Redis — used for Socket.io session sharing when scaling to multiple API instances
+  # Also used for rate-limit state sharing across instances
+  redis:
+    image: redis:7-alpine
+    container_name: uniride-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    command: redis-server --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+
+  # Stripe webhook forwarding for local development
+  # Forwards Stripe events to local API
+  # Install Stripe CLI: https://stripe.com/docs/stripe-cli
+  # stripe listen --forward-to localhost:3000/api/v1/payments/stripe/webhook
+
+volumes:
+  redis_data:
